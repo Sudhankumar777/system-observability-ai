@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise System Observability & AI Diagnostic Hub</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .ai-content h3 { font-size: 1.15rem; font-weight: 700; color: #818cf8; margin-top: 1.2rem; margin-bottom: 0.4rem; }
+        .ai-content p { margin-bottom: 0.6rem; line-height: 1.6; }
+        .ai-content ul { list-style-type: disc; margin-left: 1.5rem; margin-bottom: 0.8rem; }
+        .ai-content li { margin-bottom: 0.3rem; }
+        .ai-content strong { color: #f8fafc; font-weight: 600; }
+        .ai-content code { background: #1e293b; padding: 0.2rem 0.4rem; border-radius: 4px; font-family: monospace; color: #38bdf8; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-6 font-sans antialiased">
+<div class="max-w-7xl mx-auto space-y-6">
+
+    <!-- Top Header -->
+    <header class="bg-slate-900/90 border border-slate-800 p-6 rounded-2xl shadow-xl flex flex-wrap justify-between items-center gap-4 backdrop-blur-md">
+        <div>
+            <div class="flex items-center gap-3">
+                <h1 class="text-2xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-indigo-400">
+                    System Observability & AI Diagnostic Hub
+                </h1>
+                <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">v3.0 Full-Stack</span>
+            </div>
+            <p id="sys-header-sub" class="text-slate-400 text-xs mt-1">Initializing low-level OS telemetry...</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <div id="status-badge" class="px-3.5 py-1 bg-amber-500/10 text-amber-400 text-xs font-medium rounded-full border border-amber-500/30">
+                Connecting...
+            </div>
+            <button id="ai-btn" onclick="runAiScan()" class="px-4 py-2 bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white text-xs font-bold rounded-lg shadow-lg transition-all transform active:scale-95 flex items-center gap-2">
+                ⚡ Run AI Diagnostic Scan
+            </button>
+        </div>
+    </header>
+
+    <!-- Live Telemetry Meters -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+            <div class="flex justify-between items-center mb-2">
+                <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">CPU Utilization</span>
+                <span id="cpu-val" class="text-xl font-bold text-sky-400">0.0%</span>
+            </div>
+            <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden">
+                <div id="cpu-bar" class="bg-sky-500 h-2.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <p id="cpu-sub" class="text-[11px] text-slate-500 mt-2">Cores: -- Physical / -- Logical</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+            <div class="flex justify-between items-center mb-2">
+                <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Physical Memory</span>
+                <span id="ram-val" class="text-xl font-bold text-emerald-400">0.0%</span>
+            </div>
+            <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden">
+                <div id="ram-bar" class="bg-emerald-500 h-2.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <p id="ram-sub" class="text-[11px] text-slate-500 mt-2">0 GB Free of 0 GB</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+            <div class="flex justify-between items-center mb-2">
+                <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Swap / PageFile</span>
+                <span id="swap-val" class="text-xl font-bold text-purple-400">0.0%</span>
+            </div>
+            <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden">
+                <div id="swap-bar" class="bg-purple-500 h-2.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <p id="swap-sub" class="text-[11px] text-slate-500 mt-2">0 GB Used of 0 GB</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">System Uptime</span>
+            <p id="uptime-val" class="text-xl font-bold text-amber-400 mt-1">--</p>
+            <p id="tasks-sub" class="text-[11px] text-slate-500 mt-2">Processes: -- | Threads: --</p>
+        </div>
+    </div>
+
+    <!-- Historical Database Chart -->
+    <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-md">
+        <div class="flex items-center gap-2 mb-4">
+            <span class="text-lg">📈</span>
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Historical PostgreSQL Trends (Auto-Updating)</h2>
+        </div>
+        <div class="w-full h-48">
+            <canvas id="historyChart"></canvas>
+        </div>
+    </div>
+
+    <!-- AI Diagnostic Report Container -->
+    <div id="ai-panel" class="hidden bg-gradient-to-b from-indigo-950/40 to-slate-900 border border-indigo-500/30 p-6 rounded-2xl shadow-2xl">
+        <div class="flex items-center gap-2 mb-4 border-b border-indigo-500/20 pb-3">
+            <div class="w-3 h-3 rounded-full bg-indigo-500 animate-ping"></div>
+            <h2 class="text-md font-bold text-indigo-300">Gemini AI SRE Diagnostic Report</h2>
+        </div>
+        <div id="ai-content-box" class="ai-content text-slate-300 text-sm leading-relaxed"></div>
+    </div>
+
+    <!-- Device Manager (Left) & Task Manager (Right) -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <!-- Device Manager (1 Column) -->
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-md space-y-4">
+            <div class="flex items-center gap-2 border-b border-slate-800 pb-3">
+                <span class="text-lg">🖥️</span>
+                <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Device Manager</h2>
+            </div>
+            <div class="space-y-3 text-xs">
+                <div><span class="text-slate-500 font-semibold block">Operating System</span><p id="dm-os" class="text-slate-300 font-mono mt-0.5">--</p></div>
+                <div><span class="text-slate-500 font-semibold block">Motherboard & BIOS</span><p id="dm-mobo" class="text-slate-300 font-mono mt-0.5">--</p></div>
+                <div><span class="text-slate-500 font-semibold block">Processor</span><p id="dm-cpu" class="text-slate-300 font-mono mt-0.5">--</p></div>
+                <div><span class="text-slate-500 font-semibold block">Graphics Cards (GPU)</span><div id="dm-gpu" class="text-slate-300 font-mono mt-0.5 space-y-1">--</div></div>
+                <div><span class="text-slate-500 font-semibold block">Physical Storage</span><div id="dm-disks" class="text-slate-300 font-mono mt-0.5 space-y-1">--</div></div>
+                <div><span class="text-slate-500 font-semibold block">Network Interfaces</span><div id="dm-net" class="text-slate-300 font-mono mt-0.5 space-y-1">--</div></div>
+            </div>
+        </div>
+
+        <!-- Task Manager (2 Columns) -->
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-md space-y-4">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-lg">📊</span>
+                    <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Live Task Manager</h2>
+                </div>
+                <input type="text" id="proc-search" placeholder="Filter process..." oninput="filterTable()"
+                       class="bg-slate-950 border border-slate-800 text-xs px-3 py-1.5 rounded-lg focus:outline-none focus:border-sky-500 text-slate-200 w-44">
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs text-slate-300">
+                    <thead class="text-[11px] text-slate-400 uppercase bg-slate-950/60 border-b border-slate-800">
+                    <tr>
+                        <th class="px-3 py-2.5">PID</th>
+                        <th class="px-3 py-2.5">Name</th>
+                        <th class="px-3 py-2.5">CPU Load</th>
+                        <th class="px-3 py-2.5">Memory</th>
+                        <th class="px-3 py-2.5">Threads</th>
+                    </tr>
+                    </thead>
+                    <tbody id="proc-table-body" class="divide-y divide-slate-800/60 font-mono">
+                    <tr><td colspan="5" class="px-3 py-4 text-center text-slate-600">Waiting for process telemetry...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    // --- 1. Chart.js Setup ---
+    const ctx = document.getElementById('historyChart').getContext('2d');
+    const historyChart = new Chart(ctx, {
+        type: 'line',
+        data: { labels: [], datasets: [
+                { label: 'CPU Usage (%)', borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.1)', data: [], tension: 0.4, fill: true, pointRadius: 2 },
+                { label: 'RAM Usage (%)', borderColor: '#34d399', backgroundColor: 'rgba(52, 211, 153, 0.1)', data: [], tension: 0.4, fill: true, pointRadius: 2 }
+            ]},
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true, max: 100, grid: { color: '#334155' } }, x: { grid: { color: '#334155' } } },
+            plugins: { legend: { labels: { color: '#e2e8f0' } } }
+        }
+    });
+
+    // --- 2. Load Initial Database Data ---
+    async function loadHistoricalData() {
+        try {
+            const response = await fetch('/api/history');
+            const data = await response.json();
+
+            historyChart.data.labels = data.map(d => new Date(d.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+            historyChart.data.datasets[0].data = data.map(d => d.cpuUsagePercent);
+            historyChart.data.datasets[1].data = data.map(d => d.ramUsagePercent);
+            historyChart.update();
+        } catch (error) { console.error("Error loading historical data", error); }
+    }
+    loadHistoricalData();
+
+    // --- 3. Auto-update Chart every 10 seconds ---
+    setInterval(async () => {
+        try {
+            const response = await fetch('/api/history/latest');
+            const latest = await response.json();
+            if(latest) {
+                const timeLabel = new Date(latest.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                // Only append if it's a new data point
+                if (historyChart.data.labels[historyChart.data.labels.length - 1] !== timeLabel) {
+                    historyChart.data.labels.push(timeLabel);
+                    historyChart.data.datasets[0].data.push(latest.cpuUsagePercent);
+                    historyChart.data.datasets[1].data.push(latest.ramUsagePercent);
+
+                    // Keep chart from getting too crowded (max 50 points)
+                    if(historyChart.data.labels.length > 50) {
+                        historyChart.data.labels.shift();
+                        historyChart.data.datasets[0].data.shift();
+                        historyChart.data.datasets[1].data.shift();
+                    }
+                    historyChart.update('none'); // Update without animation
+                }
+            }
+        } catch (error) {}
+    }, 10000);
+
+
+    // --- 4. WebSocket Live Telemetry ---
+    let currentProcesses = [];
+    const socket = new SockJS('/ws-telemetry');
+    const stompClient = Stomp.over(socket);
+    stompClient.debug = null;
+
+    stompClient.connect({}, function () {
+        document.getElementById('status-badge').innerText = '● Live Stream Active';
+        document.getElementById('status-badge').className = 'px-3.5 py-1 bg-emerald-500/10 text-emerald-400 text-xs font-medium rounded-full border border-emerald-500/30';
+
+        stompClient.subscribe('/topic/telemetry', function (res) {
+            const data = JSON.parse(res.body);
+            updateDashboard(data);
+        });
+    });
+
+    function updateDashboard(data) {
+        // Gauges
+        document.getElementById('sys-header-sub').innerText = `${data.systemManufacturer} ${data.systemModel} • ${data.osName} ${data.osVersion}`;
+        document.getElementById('cpu-val').innerText = data.currentCpuUsagePercent + '%';
+        document.getElementById('cpu-bar').style.width = Math.min(data.currentCpuUsagePercent, 100) + '%';
+        document.getElementById('cpu-sub').innerText = `Cores: ${data.physicalCores} Physical / ${data.logicalCores} Logical (${data.maxFrequencyGhz} GHz)`;
+
+        document.getElementById('ram-val').innerText = data.currentRamUsagePercent + '%';
+        document.getElementById('ram-bar').style.width = data.currentRamUsagePercent + '%';
+        document.getElementById('ram-sub').innerText = `${data.availableRamGb} GB Free of ${data.totalRamGb} GB`;
+
+        document.getElementById('swap-val').innerText = data.swapUsagePercent + '%';
+        document.getElementById('swap-bar').style.width = data.swapUsagePercent + '%';
+        document.getElementById('swap-sub').innerText = `${data.usedSwapGb} GB Used of ${data.totalSwapGb} GB`;
+
+        document.getElementById('uptime-val').innerText = data.systemUptime;
+        document.getElementById('tasks-sub').innerText = `Processes: ${data.totalProcessCount} | Threads: ${data.totalThreadCount}`;
+
+        // Device Manager
+        document.getElementById('dm-os').innerText = `${data.osName} ${data.osVersion} (${data.osArch})`;
+        document.getElementById('dm-mobo').innerText = `${data.motherboard} (BIOS: ${data.biosVersion})`;
+        document.getElementById('dm-cpu').innerText = data.processorName;
+        renderList('dm-gpu', data.graphicsCards);
+        renderList('dm-disks', data.diskDrives);
+        renderList('dm-net', data.networkAdapters);
+
+        // Task Manager
+        currentProcesses = data.topProcesses || [];
+        renderProcessTable(currentProcesses);
+    }
+
+    function renderList(elementId, items) {
+        const el = document.getElementById(elementId);
+        if (!items || items.length === 0) { el.innerHTML = '<span class="text-slate-600">None detected</span>'; return; }
+        el.innerHTML = items.map(item => `<div class="truncate text-slate-300 bg-slate-950/40 px-2 py-1 rounded border border-slate-800/40">${item}</div>`).join('');
+    }
+
+    function renderProcessTable(processes) {
+        const tbody = document.getElementById('proc-table-body');
+        const search = document.getElementById('proc-search').value.toLowerCase();
+        const filtered = processes.filter(p => p.name.toLowerCase().includes(search) || p.pid.toString().includes(search));
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-3 text-center text-slate-600">No matching processes found</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = filtered.map(p => `
+                <tr class="hover:bg-slate-800/50 transition-colors">
+                    <td class="px-3 py-2 text-sky-400">${p.pid}</td>
+                    <td class="px-3 py-2 font-sans font-medium text-slate-200">${p.name}</td>
+                    <td class="px-3 py-2 ${p.cpuPercent > 30 ? 'text-amber-400 font-bold' : 'text-slate-300'}">${p.cpuPercent}%</td>
+                    <td class="px-3 py-2 text-emerald-400">${p.ramMb} MB</td>
+                    <td class="px-3 py-2 text-slate-400">${p.threadCount}</td>
+                </tr>
+            `).join('');
+    }
+
+    function filterTable() { renderProcessTable(currentProcesses); }
+
+    // --- 5. AI Scan Logic ---
+    async function runAiScan() {
+        const btn = document.getElementById('ai-btn');
+        const panel = document.getElementById('ai-panel');
+        const contentBox = document.getElementById('ai-content-box');
+
+        btn.disabled = true;
+        btn.innerHTML = '⚡ Analyzing System...';
+        btn.classList.add('opacity-50');
+
+        panel.classList.remove('hidden');
+        contentBox.innerHTML = '<p class="text-indigo-300 animate-pulse">Running low-level system diagnostic...</p>';
+
+        try {
+            const response = await fetch('/api/ai/diagnose');
+            contentBox.innerHTML = marked.parse(await response.text());
+        } catch (err) {
+            contentBox.innerHTML = '<p class="text-red-400">Failed to generate AI diagnostic report.</p>';
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '⚡ Run AI Diagnostic Scan';
+            btn.classList.remove('opacity-50');
+        }
+    }
+</script>
+</body>
+</html>
